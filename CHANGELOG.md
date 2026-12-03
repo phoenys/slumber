@@ -1,3 +1,7 @@
+# Unreleased
+
+- Request background resumption of the original Codex thread when `codex queue` supports `--resume`. Older clients use queue-only delivery. Run `slumber doctor` to check locally.
+
 # Slumber 0.1.3
 
 - Make `slumber status` show running jobs plus outcomes from the rolling previous 24 hours, with no default count cap. Filter completed jobs by exit time regardless of wake-up state; stopped/unknown records without an exit time use their start or submission time.

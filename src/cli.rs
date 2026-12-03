@@ -453,7 +453,6 @@ async fn doctor() -> Result<()> {
         ("sh", vec!["-c", "exit 0"]),
         ("ssh", vec!["-V"]),
         ("tmux", vec!["-V"]),
-        ("codex", vec!["queue", "--help"]),
     ] {
         let mut command = tokio::process::Command::new(program);
         command
@@ -472,8 +471,14 @@ async fn doctor() -> Result<()> {
             }
         );
     }
+    let codex = crate::resumer::queue_supports_resume(tokio::process::Command::new("codex")).await;
     println!(
-        "Codex requires a build with `codex queue` plus a valid logged-in session. SSH and tmux are optional."
+        "codex: {}",
+        match codex {
+            Some(true) => "queue with background thread resume available",
+            Some(false) => "queue only (open the original thread to process queued messages)",
+            None => "queue missing or incompatible",
+        }
     );
     manage_daemon(DaemonAction::Status).await
 }
