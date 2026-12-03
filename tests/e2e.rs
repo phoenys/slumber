@@ -305,6 +305,72 @@ fn init_is_idempotent() {
 }
 
 #[test]
+fn codex_queues_once_using_the_submitting_clients_resume_capability() {
+    let root = temp_root("queue");
+    let binary = env!("CARGO_BIN_EXE_slumber");
+    let run = |args: &[&str], path: &str| {
+        let mut command = Command::new(binary);
+        command.env_clear().env("PATH", path);
+        isolated(&mut command, &root);
+        let output = command.args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    // Start the daemon without codex on its PATH. Each request supplies its own client.
+    run(&["daemon", "start"], "/usr/bin:/bin");
+    for (client, option) in [("modern", "--resume"), ("legacy", "--resume-other")] {
+        let bin = root.join(client);
+        fs::create_dir(&bin).unwrap();
+        let codex = bin.join("codex");
+        fs::write(
+            &codex,
+            format!(
+                r#"#!/bin/sh
+set -eu
+[ "$1" = queue ]
+shift
+if [ "$1" = --help ]; then echo '  {option}  example option'; exit 0; fi
+echo attempt >> "$SLUMBER_HOME/{client}-attempts"
+if [ '{client}' = modern ]; then [ "$1" = --resume ]; shift; fi
+[ "$#" -eq 4 ] && [ "$1" = --thread ] && [ "$2" = sample ] && [ "$3" = --message ] || exit 7
+[ "$4" = "$(cat "$SLUMBER_PAYLOAD_PATH")" ]
+echo 'queued message' >&2
+if [ '{client}' = modern ]; then echo 'warning: resume failed' >&2; fi
+"#
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(codex, fs::Permissions::from_mode(0o700)).unwrap();
+        let path = format!("{}:/usr/bin:/bin", bin.display());
+        let accepted = run(&["run", "--session-id", "sample", "true"], &path);
+        let id = accepted.split_whitespace().nth(1).unwrap();
+        let job = root.join("state/jobs").join(id);
+        let completed = (0..250).any(|_| {
+            let meta: serde_json::Value =
+                serde_json::from_slice(&fs::read(job.join("meta.json")).unwrap()).unwrap();
+            if meta["resumed_at"].is_number() {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(20));
+            false
+        });
+        let log = fs::read_to_string(job.join("resume.log")).unwrap();
+        assert!(completed && log.contains("queued message"), "{log}");
+        assert_eq!(log.contains("warning: resume failed"), client == "modern");
+        assert_eq!(
+            fs::read_to_string(root.join(format!("state/{client}-attempts"))).unwrap(),
+            "attempt\n"
+        );
+    }
+    run(&["daemon", "stop"], "/usr/bin:/bin");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn failed_wakeup_is_visible_retryable_and_blocks_stop_while_active() {
     let binary = env!("CARGO_BIN_EXE_slumber");
     let root = temp_root("retry");

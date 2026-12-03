@@ -1,3 +1,9 @@
+# Slumber 0.1.4
+
+- Request background resumption of the original Codex thread when `codex queue` supports `--resume`. Older clients use queue-only delivery. Run `slumber doctor` to check locally.
+- If Codex accepts the message but warns about resuming, inspect the job’s `resume.log` and open the original thread with `codex resume <session-id>` to pick up the queued event.
+- Update clap to 4.6.9 and nix to 0.32.0. Existing jobs use daemon protocol 5.
+
 # Slumber 0.1.3
 
 - Make `slumber status` show running jobs plus outcomes from the rolling previous 24 hours, with no default count cap. Filter completed jobs by exit time regardless of wake-up state; stopped/unknown records without an exit time use their start or submission time.

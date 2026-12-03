@@ -33,11 +33,12 @@ wait_done() {
     job=$1
     attempt=0
     while [ "$attempt" -lt 100 ]; do
-        if ! grep -q '"resumed_at": null' "$smoke_dir/state/jobs/$job/meta.json"; then return; fi
+        if grep -Eq '"resumed_at": [0-9]+' "$smoke_dir/state/jobs/$job/meta.json" &&
+            grep -Eq '"env_vars": \{\}' "$smoke_dir/state/jobs/$job/request.json"; then return; fi
         sleep 0.1
         attempt=$((attempt + 1))
     done
-    printf 'Completion timed out: %s\n' "$job" >&2
+    printf 'Timed out waiting for wake-up and environment cleanup: %s\n' "$job" >&2
     exit 1
 }
 submit() {
@@ -48,19 +49,18 @@ submit() {
 }
 job=$(submit 'printf crash >&2; exit 1')
 wait_done "$job"
-[ "$(clean_env "$slumber" logs "$job" --err)" = crash ]
-grep -q '"Exited": 1' "$smoke_dir/state/jobs/$job/meta.json"
+[ "$(clean_env "$slumber" logs "$job" --err)" = crash ] || { echo 'Missing stderr from failed task' >&2; exit 1; }
+grep -q '"Exited": 1' "$smoke_dir/state/jobs/$job/meta.json" || { echo 'Missing exit 1' >&2; exit 1; }
 job=$(submit 'kill -KILL $$')
 wait_done "$job"
-grep -q 'SIGKILL' "$smoke_dir/state/jobs/$job/meta.json"
+grep -q 'SIGKILL' "$smoke_dir/state/jobs/$job/meta.json" || { echo 'Missing SIGKILL status' >&2; exit 1; }
 job=$(submit "awk 'BEGIN { for (i=0; i<100000; i++) print i }'; awk 'BEGIN { for (i=0; i<100000; i++) print i }' >&2; printf final-out; printf final-err >&2")
 wait_done "$job"
-[ "$(clean_env "$slumber" logs "$job" | wc -l | tr -d ' ')" -eq 100000 ]
-[ "$(clean_env "$slumber" logs "$job" --err | wc -l | tr -d ' ')" -eq 100000 ]
-[ "$(clean_env "$slumber" logs "$job" | tail -c 9)" = final-out ]
-[ "$(clean_env "$slumber" logs "$job" --err | tail -c 9)" = final-err ]
-[ "$(cat "$smoke_dir/state/resumed")" = resumed ]
-if grep -q '"PATH"' "$smoke_dir/state/jobs/$job/request.json"; then exit 1; fi
+[ "$(clean_env "$slumber" logs "$job" | wc -l | tr -d ' ')" -eq 100000 ] || { echo 'Wrong stdout line count' >&2; exit 1; }
+[ "$(clean_env "$slumber" logs "$job" --err | wc -l | tr -d ' ')" -eq 100000 ] || { echo 'Wrong stderr line count' >&2; exit 1; }
+[ "$(clean_env "$slumber" logs "$job" | tail -c 9)" = final-out ] || { echo 'Missing stdout trailer' >&2; exit 1; }
+[ "$(clean_env "$slumber" logs "$job" --err | tail -c 9)" = final-err ] || { echo 'Missing stderr trailer' >&2; exit 1; }
+[ "$(cat "$smoke_dir/state/resumed")" = resumed ] || { echo 'Missing wake-up marker' >&2; exit 1; }
 clean_env sh "$repo/uninstall.sh"
 [ ! -e "$slumber" ]
 [ -d "$smoke_dir/state" ]
