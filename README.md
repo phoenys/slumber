@@ -79,7 +79,7 @@ Use Slumber to run long tasks, not to schedule log checks.
 <!-- /SLUMBER PROTOCOL -->
 ```
 
-Codex must provide `codex queue --thread … --message …`. Run `slumber doctor` to check that capability; the command may not be present in every Codex distribution. A successful capability check does not establish authentication or prove the target session can receive events. Confirm a real wake-up before delegating unattended work.
+Run `slumber doctor` to see which wake-up mode your Codex CLI supports. When `codex queue --help` lists `--resume`, Slumber queues the completion event for the original thread and asks Codex to resume it in the background. You can close the Codex terminal while the task runs. Older queue-capable builds receive the same event through plain `codex queue`. Open the original thread to process it if it was closed.
 
 From an active Codex session:
 
@@ -87,7 +87,7 @@ From an active Codex session:
 slumber run 'cargo test --release'
 ```
 
-Slumber reads `CODEX_THREAD_ID` or `CODEX_SESSION_ID`, or accepts `--session-id <id>`. With no session or explicit wake-up mode, it fails before starting a task. The agent should hand off only after finishing its current work and stop until the event arrives; Slumber does not terminate the agent itself. An exit code of zero from the queue command confirms queue-command acceptance, not that an agent is running or has processed the event.
+Slumber reads `CODEX_THREAD_ID` or `CODEX_SESSION_ID`, or accepts `--session-id <id>`. The agent should finish its current work before handing off. For Codex jobs, `wake-up: complete` means Codex accepted the message. If background resume fails after queueing, Codex can return success and write a warning to the job’s `resume.log`. Open the original conversation with `codex resume <session-id>` to pick up the queued event. Resending it could deliver a duplicate.
 
 A custom integration can use `--resume-template`. It receives `SLUMBER_SESSION_ID`, `SLUMBER_PAYLOAD`, and `SLUMBER_PAYLOAD_PATH` in addition to the submitting environment. Templates are trusted shell code, and Slumber waits for them to exit:
 
@@ -162,7 +162,7 @@ A local shutdown stops the Slumber daemon, Codex and tmux. A delegated SSH job c
 To recover:
 
 1. Keep the original Slumber state directory (including any custom `SLUMBER_HOME`). Do not purge it or resubmit the remote command: that could start duplicate work.
-2. Reopen the original Codex conversation and restore any required login. For the CLI, use `codex resume <session-id>` in the original project. tmux is optional; monitoring and wake-up do not require a log pane.
+2. Restore any required Codex and SSH credentials. With a resume-capable Codex CLI, the original conversation can stay closed while Slumber recovers the remote job.
 3. From another terminal, start the monitor and inspect its saved results:
 
    ```sh
@@ -171,13 +171,13 @@ To recover:
    slumber logs <job-id> --err
    ```
 
-4. Use `slumber history` to inspect older outcomes outside the status window. If either view reports a failed wake-up, inspect the job's `resume.log`, correct the cause, then run `slumber retry <job-id>`. This retries notification, not the remote task. If wake-up was already recorded as successful but the agent did not act, retry is not available; inspect the saved `payload.md` and bring the result to the original conversation manually.
+4. Use `slumber history` for older outcomes. For a failed wake-up command, inspect the job’s `resume.log`, correct the cause and run `slumber retry <job-id>` to retry notification. If Codex accepted the message but the thread stayed idle, check `resume.log` for a resume warning and run `codex resume <session-id>` in the original project to pick up the queued event. The job’s `payload.md` also contains the completion details.
 
 Recovery uses the original request environment. After reboot, a saved `SSH_AUTH_SOCK` or another temporary endpoint may no longer exist. Working SSH in a new terminal therefore does not necessarily prove the saved monitor environment works. The current version does not refresh these values automatically; see the private-snapshot precautions above rather than resubmitting an existing job or copying credentials into bug reports.
 
 The old tmux viewer is not recreated during recovery. Old pane IDs can refer to unrelated panes in a new server; current cleanup does not validate the original server identity. Use an ordinary terminal or a differently named tmux server for recovery; do not reuse the old socket path while pending wake-ups can still attempt pane cleanup.
 
-**Not implemented yet:** an explicit `slumber recover` command, automatic offline-monitor warnings, optional start-at-login, safe rebinding of stale transport/pane references, and agent-processing acknowledgements. These are possible improvements, not current guarantees. Slumber does not automatically restart Codex or tmux, and a stopped daemon cannot display a warning until it is started again.
+An explicit `slumber recover` command, offline-monitor warnings, start-at-login, safe rebinding of stale endpoints, and agent-processing acknowledgements are possible future improvements. Background thread resume uses Codex’s app server. To see an interactive terminal or tmux session again, open it manually.
 
 ### When logs appear incomplete
 

@@ -8,6 +8,22 @@ use crate::{
 use anyhow::{Context, Result, bail};
 use std::{fs::OpenOptions, os::unix::fs::OpenOptionsExt, path::Path, process::Stdio};
 use tokio::process::Command;
+use tokio::time::{Duration, timeout};
+
+/// A successful queue help probe distinguishes queue-only and resume-capable builds.
+pub async fn queue_supports_resume(mut codex: Command) -> Option<bool> {
+    let help = codex
+        .args(["queue", "--help"])
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let output = timeout(Duration::from_secs(5), help).await.ok()?.ok()?;
+    output.status.success().then(|| {
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line.split_whitespace().next() == Some("--resume"))
+    })
+}
 
 pub async fn resume(
     request: &JobSubmitRequest,
@@ -35,8 +51,17 @@ pub async fn resume(
                 .session_id
                 .as_deref()
                 .context("missing Codex session ID")?;
+            let mut probe = Command::new("codex");
+            probe
+                .current_dir(&request.cwd)
+                .env_clear()
+                .envs(&request.env_vars);
             let mut command = Command::new("codex");
-            command.args(["queue", "--thread", session_id, "--message", &payload]);
+            command.arg("queue");
+            if queue_supports_resume(probe).await == Some(true) {
+                command.arg("--resume");
+            }
+            command.args(["--thread", session_id, "--message", &payload]);
             command
         }
         AgentKind::GenericCommand { resume_template } => {
