@@ -15,7 +15,7 @@ curl -fsSL https://raw.githubusercontent.com/phoenys/slumber/main/install.sh | s
 Alternatively, download the binary for your platform from [Releases](https://github.com/phoenys/slumber/releases), then install from your checkout:
 
 ```sh
-gh release download v0.1.3 --repo phoenys/slumber --pattern slumber-aarch64-apple-darwin
+gh release download v0.1.4 --repo phoenys/slumber --pattern slumber-aarch64-apple-darwin
 sh install.sh --from "$PWD/slumber-aarch64-apple-darwin"
 ```
 
@@ -28,7 +28,7 @@ export PATH="$HOME/.local/bin:$PATH"
 slumber doctor
 ```
 
-For a specific release, use `sh -s -- --version v0.1.3` after the pipe. `SLUMBER_INSTALL_DIR` selects another absolute installation directory. Read the script before running it if you prefer; binaries are also available from [GitHub Releases](https://github.com/phoenys/slumber/releases).
+For a specific release, use `sh -s -- --version v0.1.4` after the pipe. `SLUMBER_INSTALL_DIR` selects another absolute installation directory. Read the script before running it if you prefer; binaries are also available from [GitHub Releases](https://github.com/phoenys/slumber/releases).
 
 If the installer reports **No published binary found**, check that Releases contains a published release with the binary for your platform. Making the repository public or pushing a tag does not publish draft assets. The default `latest` URL requires a stable release; a published prerelease needs `--version <tag>`. Until assets are published, use the checkout build and `--from` instructions below. The installer does not silently install a compiler or build from source.
 
