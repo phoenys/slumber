@@ -3,6 +3,7 @@
 - Wake the original Antigravity CLI conversation after a local or SSH command finishes. Run `slumber init --agent antigravity` and start `slumber daemon start` from your project terminal before opening `agy`. The CLI can be closed while the task runs.
 - Detect the submitting agent automatically, or select one with `--agent codex|antigravity` and `--session-id`. Inspect headless replies in the job’s `resume.log` and use `slumber retry <job-id>` for failed wake-ups.
 - Upgrade the daemon protocol to 6. Existing job records remain readable. Finish active jobs before updating. Update clap to 4.6.10 and anyhow to 1.0.105.
+- Require serde_json 1.0.157 to address RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659. Replace the yanked pin-project-lite 0.2.17 with 0.2.19.
 
 # Slumber 0.1.4
 
