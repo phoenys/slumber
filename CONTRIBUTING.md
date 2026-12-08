@@ -42,9 +42,9 @@ This creates remote `~/.slumber/jobs/` data; the script intentionally leaves it 
 
 1. Start a new supported macOS/Linux user or VM. Do not copy your personal dotfiles, Slumber state or API keys.
 2. Download the candidate binary artifact for that OS and CPU (or build the candidate checkout). Install it using `sh install.sh --from /absolute/path/to/binary`. No Rust toolchain is needed to run a downloaded binary.
-3. Run `slumber doctor`, then the standalone first-run commands in README. Missing Codex, SSH or tmux is expected until those optional integrations are installed.
+3. Run `slumber doctor`, then the standalone first-run commands in README. Missing Codex, Antigravity CLI, SSH or tmux is expected until those optional integrations are installed.
 4. Run the clean smoke script; record OS version, architecture, candidate commit, commands and outcomes.
-5. Install a compatible Codex build, authenticate yourself, open a disposable project/session, and perform one short handoff. Verify the completion event reaches that same session and its logs can be inspected. CI never uses a real account or spends model credits for this step.
+5. For each changed built-in adapter, install and authenticate the CLI, start the daemon in a normal terminal, and perform one short handoff in a disposable session. Verify the completion event reaches that same session and its logs can be inspected. CI never uses a real account or spends model credits for this step.
 6. Configure one disposable SSH target and repeat. Disconnect/reconnect the network and verify monitoring resumes. Use tmux to verify both log streams and pane cleanup.
 7. Finish all work, uninstall, reinstall, and uninstall with `--purge`. Verify your project and unrelated dotfiles are intact.
 

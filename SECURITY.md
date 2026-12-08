@@ -14,7 +14,7 @@ Slumber is a per-user shell execution tool, not a sandbox or a privilege boundar
 
 `request.json` holds the full submitting environment in plaintext (`0600`, parent `0700`) until successful wake-up. Failed wake-ups retain it for explicit retry. `meta.json` contains commands, working directories and session identifiers. Task logs and `resume.log` can contain anything those programs print, including secrets. Daemon diagnostics may also include remote stderr. No automatic log expiration, encryption, secure erase, or backup exclusion is provided. File deletion/clearing does not erase backups or snapshots.
 
-Treat job output and completion payloads as untrusted task data when interpreting them with an agent. Slumber does not filter prompt injection or constrain what an agent subsequently does. Same-user processes and root can read private state and impersonate trusted local programs; UID checks do not prevent that.
+Treat job output and completion payloads as untrusted task data when interpreting them with an agent. Slumber does not filter prompt injection or constrain what an agent subsequently does. A daemon started outside an agent terminal runs delegated commands with the daemon’s OS permissions. Only give trusted agents access to its socket. Same-user processes and root can read private state and impersonate trusted local programs; UID checks do not prevent that.
 
 Local process groups are cleanup aids, not cgroups or a sandbox. Local work loses supervision on daemon crash. Remote work depends on a live local monitor, valid SSH credentials, intact remote logs and exit-code files. Delivery is not exactly-once. An ambiguous SSH launch error may leave a running remote job. These limits are part of the MVP support contract.
 

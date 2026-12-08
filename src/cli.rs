@@ -47,7 +47,7 @@ Use Slumber to run long tasks, not to schedule log checks.
 #[command(
     version,
     about = "Run a shell task in the background and notify an existing agent session",
-    after_help = "AGENT HANDOFF:\n  Use run only when your current work is done; after successful submission,\n  stop working and wait for the completion event. Slumber does not stop the agent.\n  Submission success is not task success or successful wake-up. Check status.\n\nEXAMPLES:\n  slumber run 'cargo test --release'\n  slumber run --ssh gpu-box 'cd ~/project && python3 -u train.py'\n  slumber run --no-resume 'echo hello; sleep 2'\n  slumber status\n  slumber logs <job-id> --err\n\nDEFAULTS AND LIMITS:\n  Codex wake-up requires CODEX_THREAD_ID or CODEX_SESSION_ID (or --session-id),\n  a compatible codex queue command, and a logged-in session. Otherwise choose\n  --no-resume or a trusted --resume-template. Run `slumber run --help` for details.\n  Full stdout/stderr are written to files, not included in the completion event.\n  Keep the local daemon alive, including for SSH monitoring. State defaults to\n  ~/.slumber; request environments may contain credentials and are stored privately\n  until successful wake-up. Run `slumber doctor` to inspect prerequisites."
+    after_help = "AGENT HANDOFF:\n  Use run only when your current work is done; after successful submission,\n  stop working and wait for the completion event. Slumber does not stop the agent.\n  Submission success is not task success or successful wake-up. Check status.\n\nEXAMPLES:\n  slumber run 'cargo test --release'\n  slumber run --ssh gpu-box 'cd ~/project && python3 -u train.py'\n  slumber run --no-resume 'echo hello; sleep 2'\n  slumber status\n  slumber logs <job-id> --err\n\nDEFAULTS AND LIMITS:\n  Built-in wake-up uses a logged-in Codex or Antigravity CLI. Their tool shells\n  supply the session ID. From a normal shell, use --agent and --session-id.\n  For Antigravity, run slumber daemon start in your terminal before opening agy.\n  Standalone jobs can use --no-resume or a trusted --resume-template. Run `slumber run --help` for details.\n  Full stdout/stderr are written to files, not included in the completion event.\n  Keep the local daemon alive, including for SSH monitoring. State defaults to\n  ~/.slumber; request environments may contain credentials and are stored privately\n  until successful wake-up. Run `slumber doctor` to inspect prerequisites."
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -63,10 +63,13 @@ enum Commands {
     Run {
         /// Shell command to execute. Quote it as one argument.
         command: String,
-        /// Agent session ID; defaults to CODEX_THREAD_ID or CODEX_SESSION_ID.
+        /// Wake-up client. In an agent terminal the session environment selects it automatically.
+        #[arg(long, value_enum, conflicts_with_all = ["no_resume", "resume_template"])]
+        agent: Option<WakeAgent>,
+        /// Original conversation ID; defaults to the selected agent's session environment.
         #[arg(long)]
         session_id: Option<String>,
-        /// Trusted local wake-up shell command, replacing the default Codex hook.
+        /// Trusted local wake-up shell command, replacing the built-in hook.
         #[arg(long)]
         resume_template: Option<String>,
         /// OpenSSH destination for agentless remote execution.
@@ -104,7 +107,7 @@ enum Commands {
         /// Append to this path, preserving existing content; conflicts with --agent.
         #[arg(long, conflicts_with = "agent")]
         file: Option<PathBuf>,
-        /// Select AGENTS.md or CLAUDE.md; this does not install a wake-up adapter.
+        /// Select the agent's project instructions file.
         #[arg(long, value_enum)]
         agent: Option<InitAgent>,
     },
@@ -134,7 +137,14 @@ enum Commands {
 #[derive(Debug, Clone, ValueEnum)]
 enum InitAgent {
     Codex,
+    Antigravity,
     Claude,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum WakeAgent {
+    Codex,
+    Antigravity,
 }
 
 #[derive(Debug, Subcommand)]
@@ -152,6 +162,7 @@ impl Cli {
         match self.command {
             Commands::Run {
                 command,
+                agent,
                 session_id,
                 resume_template,
                 ssh,
@@ -160,6 +171,7 @@ impl Cli {
             } => {
                 run(
                     command,
+                    agent,
                     session_id,
                     resume_template,
                     ssh,
@@ -199,6 +211,7 @@ impl Cli {
 
 async fn run(
     command: String,
+    agent: Option<WakeAgent>,
     session_id: Option<String>,
     resume_template: Option<String>,
     ssh_target: Option<String>,
@@ -209,14 +222,34 @@ async fn run(
         bail!("command must not be empty");
     }
 
-    let session_id = session_id
-        .or_else(detected_session_id)
+    let codex_id = detected_session_id();
+    let agy_id = env::var("ANTIGRAVITY_CONVERSATION_ID")
+        .ok()
         .filter(|id| !id.trim().is_empty());
-    if !no_resume && resume_template.is_none() && session_id.is_none() {
-        bail!(
-            "no agent session detected; use --session-id, --resume-template, or --no-resume for standalone use"
-        );
-    }
+    let (agent_kind, session_id) = if no_resume {
+        (AgentKind::NoResume, None)
+    } else if let Some(resume_template) = resume_template {
+        (
+            AgentKind::GenericCommand { resume_template },
+            session_id.or(codex_id).or(agy_id),
+        )
+    } else {
+        let client = match (agent, codex_id.is_some(), agy_id.is_some()) {
+            (Some(client), _, _) => client,
+            (None, true, true) => {
+                bail!("both agent sessions detected; select --agent codex or --agent antigravity")
+            }
+            (None, false, true) => WakeAgent::Antigravity,
+            _ => WakeAgent::Codex,
+        };
+        let (kind, detected) = match client {
+            WakeAgent::Codex => (AgentKind::CodeX, codex_id),
+            WakeAgent::Antigravity => (AgentKind::Antigravity, agy_id),
+        };
+        let id = session_id.or(detected).filter(|id| !id.trim().is_empty())
+            .context("no agent session detected; specify --agent and --session-id, or use --resume-template or --no-resume")?;
+        (kind, Some(id))
+    };
     let tmux_tail = tmux_tail_enabled(no_tail)?;
     ensure_daemon().await?;
     let protocol_path = state_dir()?.join("slumberd.protocol");
@@ -226,14 +259,6 @@ async fn run(
         bail!("running daemon uses an incompatible protocol; restart it and retry");
     }
     let cwd = env::current_dir()?.canonicalize()?;
-    let agent_kind = if no_resume {
-        AgentKind::NoResume
-    } else {
-        match resume_template {
-            Some(resume_template) => AgentKind::GenericCommand { resume_template },
-            None => AgentKind::CodeX,
-        }
-    };
     let request = JobSubmitRequest {
         command,
         cwd,
@@ -291,7 +316,12 @@ fn tmux_tail_enabled(no_tail: bool) -> Result<bool> {
 fn detected_session_id() -> Option<String> {
     env::var("CODEX_THREAD_ID")
         .ok()
-        .or_else(|| env::var("CODEX_SESSION_ID").ok())
+        .filter(|id| !id.trim().is_empty())
+        .or_else(|| {
+            env::var("CODEX_SESSION_ID")
+                .ok()
+                .filter(|id| !id.trim().is_empty())
+        })
 }
 
 async fn exchange(request: &DaemonRequest) -> Result<Value> {
@@ -471,6 +501,30 @@ async fn doctor() -> Result<()> {
             }
         );
     }
+    let mut agy = tokio::process::Command::new("agy");
+    let help = agy
+        .arg("--help")
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let supported = match timeout(Duration::from_secs(5), help).await {
+        Ok(Ok(output)) if output.status.success() => {
+            let help = [output.stdout, output.stderr].concat();
+            let help = String::from_utf8_lossy(&help);
+            ["--conversation", "--print", "--disable-slash-commands"]
+                .iter()
+                .all(|flag| help.split_whitespace().any(|word| word == *flag))
+        }
+        _ => false,
+    };
+    println!(
+        "agy: {}",
+        if supported {
+            "headless conversation resume available"
+        } else {
+            "missing or incompatible"
+        }
+    );
     let codex = crate::resumer::queue_supports_resume(tokio::process::Command::new("codex")).await;
     println!(
         "codex: {}",
@@ -623,18 +677,20 @@ fn logs(job_id: &str, err: bool) -> Result<()> {
 fn init(file: Option<&Path>, agent: Option<InitAgent>) -> Result<()> {
     let path = match (file, agent) {
         (Some(path), _) => path.to_owned(),
-        (_, Some(InitAgent::Codex)) => PathBuf::from("AGENTS.md"),
+        (_, Some(InitAgent::Codex | InitAgent::Antigravity)) => PathBuf::from("AGENTS.md"),
         (_, Some(InitAgent::Claude)) => PathBuf::from("CLAUDE.md"),
         _ => {
             if !std::io::stdin().is_terminal() {
-                bail!("choose --agent codex, --agent claude, or --file <path>");
+                bail!(
+                    "choose --agent codex, --agent antigravity, --agent claude, or --file <path>"
+                );
             }
-            print!("Agent (codex/claude), or instructions file path: ");
+            print!("Agent (codex/antigravity/claude), or instructions file path: ");
             std::io::stdout().flush()?;
             let mut input = String::new();
             std::io::stdin().read_line(&mut input)?;
             match input.trim() {
-                "codex" => PathBuf::from("AGENTS.md"),
+                "codex" | "antigravity" => PathBuf::from("AGENTS.md"),
                 "claude" => PathBuf::from("CLAUDE.md"),
                 "" => bail!("no agent or path selected"),
                 path => PathBuf::from(path),

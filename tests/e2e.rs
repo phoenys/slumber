@@ -22,6 +22,7 @@ fn isolated(command: &mut Command, root: &Path) {
         .env("SLUMBER_HOME", root.join("state"))
         .env("SLUMBER_SOCKET", root.join("slumber.sock"))
         .env_remove("CODEX_THREAD_ID")
+        .env_remove("ANTIGRAVITY_CONVERSATION_ID")
         .env_remove("CODEX_SESSION_ID")
         .env_remove("TMUX")
         .env_remove("TMUX_PANE");
@@ -236,6 +237,83 @@ fn delegates_records_and_resumes_a_job() {
     assert!(!payload.contains("error-only-body"));
     assert!(child_was_cleaned_up, "background process was left running");
     assert!(String::from_utf8(status.stdout).unwrap().contains("exit 7"));
+}
+
+#[test]
+fn antigravity_retries_in_the_original_conversation_after_restart() {
+    let root = temp_root("agy");
+    let client = root.join("agy");
+    let mut mixed = Command::new(env!("CARGO_BIN_EXE_slumber"));
+    isolated(&mut mixed, &root);
+    let rejected = mixed
+        .env("CODEX_THREAD_ID", "codex-thread")
+        .env("ANTIGRAVITY_CONVERSATION_ID", "saved-thread")
+        .args(["run", "exit 0"])
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("both agent sessions"));
+    let call = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_slumber"));
+        isolated(&mut command, &root);
+        command
+            .current_dir(&root)
+            .env("PATH", format!("{}:/usr/bin:/bin", root.display()))
+            .env("ANTIGRAVITY_CONVERSATION_ID", "saved-thread")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(call(&["init", "--agent", "antigravity"]).status.success());
+    assert!(
+        fs::read_to_string(root.join("AGENTS.md"))
+            .unwrap()
+            .contains("SLUMBER PROTOCOL")
+    );
+    fs::write(&client, r#"#!/bin/sh
+set -eu
+[ "$#" = 4 ] && [ "$1" = "--conversation=saved-thread" ] && [ "$2" = "--disable-slash-commands" ] && [ "$3" = "--print" ] || exit 2
+[ "$4" = "$(cat "$SLUMBER_PAYLOAD_PATH")" ]
+[ "$SLUMBER_SESSION_ID" = saved-thread ]
+[ -f allow-wake ]
+echo acknowledged
+"#).unwrap();
+    fs::set_permissions(&client, fs::Permissions::from_mode(0o700)).unwrap();
+    let run = call(&["run", "echo run >> count; exit 7"]);
+    assert!(run.status.success(), "{run:?}");
+    let out = String::from_utf8(run.stdout).unwrap();
+    let id = out.split_whitespace().nth(1).unwrap();
+    let job = root.join("state/jobs").join(id);
+    let wait = |file: &str, needle: &str| {
+        for _ in 0..250 {
+            if fs::read_to_string(job.join(file))
+                .unwrap_or_default()
+                .contains(needle)
+            {
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        panic!("missing {needle} in {file}");
+    };
+    wait("meta.json", "wake-up command failed");
+    assert!(
+        String::from_utf8(call(&["status"]).stdout)
+            .unwrap()
+            .contains("exit 7")
+    );
+    assert!(call(&["daemon", "stop"]).status.success());
+    fs::write(root.join("allow-wake"), "").unwrap();
+    assert!(call(&["retry", id]).status.success());
+    wait("request.json", "\"env_vars\": {}");
+    assert!(
+        fs::read_to_string(job.join("resume.log"))
+            .unwrap()
+            .contains("acknowledged")
+    );
+    assert_eq!(fs::read_to_string(root.join("count")).unwrap(), "run\n");
+    assert!(call(&["daemon", "stop"]).status.success());
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
