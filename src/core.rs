@@ -10,7 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub const DAEMON_PROTOCOL_VERSION: &str = "5";
+pub const DAEMON_PROTOCOL_VERSION: &str = "6";
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
@@ -37,6 +37,7 @@ pub struct JobSubmitRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum AgentKind {
     CodeX,
+    Antigravity,
     NoResume,
     GenericCommand { resume_template: String },
 }

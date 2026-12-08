@@ -64,6 +64,19 @@ pub async fn resume(
             command.args(["--thread", session_id, "--message", &payload]);
             command
         }
+        AgentKind::Antigravity => {
+            let id = request
+                .session_id
+                .as_deref()
+                .context("missing Antigravity conversation ID")?;
+            let mut command = Command::new("agy");
+            command.arg(format!("--conversation={id}")).args([
+                "--disable-slash-commands",
+                "--print",
+                &payload,
+            ]);
+            command
+        }
         AgentKind::GenericCommand { resume_template } => {
             let mut command = Command::new("sh");
             command.args(["-c", resume_template]);

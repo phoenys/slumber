@@ -2,7 +2,7 @@
 
 Hand off a long shell command, let your coding agent stop working, and send its existing session a compact completion event. Slumber runs a small local daemon, writes stdout/stderr directly to files, and can execute a job over an existing SSH connection without installing Slumber remotely.
 
-**Initial release scope:** one local machine and one SSH server, with Codex wake-up. Multi-server orchestration, clusters/SLURM, Windows, and built-in adapters for other agents are future work. See [release readiness](RELEASING.md) for verification requirements and release gates.
+**Supported today:** local commands and one SSH server, with native wake-up for Codex and Antigravity CLI. Multi-server orchestration, clusters/SLURM, Windows, and built-in adapters for other agents are future work. See [release readiness](RELEASING.md) for verification requirements and release gates.
 
 ## Install
 
@@ -15,7 +15,7 @@ curl -fsSL https://raw.githubusercontent.com/phoenys/slumber/main/install.sh | s
 Alternatively, download the binary for your platform from [Releases](https://github.com/phoenys/slumber/releases), then install from your checkout:
 
 ```sh
-gh release download v0.1.4 --repo phoenys/slumber --pattern slumber-aarch64-apple-darwin
+gh release download v0.1.5 --repo phoenys/slumber --pattern slumber-aarch64-apple-darwin
 sh install.sh --from "$PWD/slumber-aarch64-apple-darwin"
 ```
 
@@ -28,7 +28,7 @@ export PATH="$HOME/.local/bin:$PATH"
 slumber doctor
 ```
 
-For a specific release, use `sh -s -- --version v0.1.4` after the pipe. `SLUMBER_INSTALL_DIR` selects another absolute installation directory. Read the script before running it if you prefer; binaries are also available from [GitHub Releases](https://github.com/phoenys/slumber/releases).
+For a specific release, use `sh -s -- --version v0.1.5` after the pipe. `SLUMBER_INSTALL_DIR` selects another absolute installation directory. Read the script before running it if you prefer; binaries are also available from [GitHub Releases](https://github.com/phoenys/slumber/releases).
 
 If the installer reports **No published binary found**, check that Releases contains a published release with the binary for your platform. Making the repository public or pushing a tag does not publish draft assets. The default `latest` URL requires a stable release; a published prerelease needs `--version <tag>`. Until assets are published, use the checkout build and `--from` instructions below. The installer does not silently install a compiler or build from source.
 
@@ -59,6 +59,7 @@ In your project, choose the instruction file explicitly, or run `slumber init` i
 
 ```sh
 slumber init --agent codex           # appends to AGENTS.md
+slumber init --agent antigravity     # same contract for agy
 slumber init --file my-instructions.md
 ```
 
@@ -79,6 +80,8 @@ Use Slumber to run long tasks, not to schedule log checks.
 <!-- /SLUMBER PROTOCOL -->
 ```
 
+### Codex CLI
+
 Run `slumber doctor` to see which wake-up mode your Codex CLI supports. When `codex queue --help` lists `--resume`, Slumber queues the completion event for the original thread and asks Codex to resume it in the background. You can close the Codex terminal while the task runs. Older queue-capable builds receive the same event through plain `codex queue`. Open the original thread to process it if it was closed.
 
 From an active Codex session:
@@ -88,6 +91,29 @@ slumber run 'cargo test --release'
 ```
 
 Slumber reads `CODEX_THREAD_ID` or `CODEX_SESSION_ID`, or accepts `--session-id <id>`. The agent should finish its current work before handing off. For Codex jobs, `wake-up: complete` means Codex accepted the message. If background resume fails after queueing, Codex can return success and write a warning to the job’s `resume.log`. Open the original conversation with `codex resume <session-id>` to pick up the queued event. Resending it could deliver a duplicate.
+
+### Antigravity CLI
+
+From a normal terminal in your project, authenticate `agy`, then run:
+
+```sh
+slumber init --agent antigravity
+slumber doctor
+slumber daemon start
+agy
+```
+
+Ask the agent to submit the foreground command with `slumber run 'cargo test --release'`, or use `slumber run --ssh gpu-box 'cd ~/project && make test'`. Its tool shell supplies `ANTIGRAVITY_CONVERSATION_ID`. If both agent environments are present, select `--agent antigravity` or `--agent codex`. From an ordinary shell, supply the full ID explicitly:
+
+```sh
+slumber run --agent antigravity --session-id <conversation-id> 'make test'
+```
+
+Slumber starts a headless `agy --conversation=<id> --disable-slash-commands --print` turn in the submitting directory. The original terminal can be closed. The daemon stays active until that turn exits and writes the reply or error to the job’s private `resume.log`. Use `agy --conversation=<id>` to reopen the conversation. See the [Antigravity headless CLI documentation](https://antigravity.google/docs/cli/headless/).
+
+Start the daemon from a shell with the access you intend to grant delegated commands. A daemon launched inside a restricted agent terminal inherits its restrictions and may be unable to read the Antigravity login. If a wake-up fails for this reason, wait for other active work to finish, then run `slumber daemon stop`, `slumber daemon start` and `slumber retry <job-id>` from your terminal. Retry uses the saved conversation and leaves the completed experiment alone.
+
+### Custom wake-up
 
 A custom integration can use `--resume-template`. It receives `SLUMBER_SESSION_ID`, `SLUMBER_PAYLOAD`, and `SLUMBER_PAYLOAD_PATH` in addition to the submitting environment. Templates are trusted shell code, and Slumber waits for them to exit:
 
@@ -155,14 +181,14 @@ The real tmux smoke test now starts a fresh daemon from a PTY, lets the submitti
 
 ### After a local shutdown or reboot
 
-A local shutdown stops the Slumber daemon, Codex and tmux. A delegated SSH job can continue on the remote server; its logs and exit-code file allow Slumber to discover completion later, even if it finished while the local computer was off. Recovery requires intact local job state, remote job files and working SSH authentication. This does not apply to local jobs, whose process state cannot be recovered.
+A local shutdown stops the Slumber daemon, local agent terminals and tmux. A delegated SSH job can continue on the remote server; its logs and exit-code file allow Slumber to discover completion later, even if it finished while the local computer was off. Recovery requires intact local job state, remote job files and working SSH authentication. This does not apply to local jobs, whose process state cannot be recovered.
 
 **The daemon does not start automatically after reboot.** Remote recovery runs when the daemon starts. `slumber status` only reads saved metadata: it neither restarts monitoring nor checks the remote process, so a displayed `running` state may be stale. `slumber daemon status` checks whether the monitor is actually running.
 
 To recover:
 
 1. Keep the original Slumber state directory (including any custom `SLUMBER_HOME`). Do not purge it or resubmit the remote command: that could start duplicate work.
-2. Restore any required Codex and SSH credentials. With a resume-capable Codex CLI, the original conversation can stay closed while Slumber recovers the remote job.
+2. Restore the original agent login and any SSH credentials. Antigravity can process the event headlessly after daemon startup. With a resume-capable Codex CLI, the original conversation can stay closed while Slumber recovers the remote job.
 3. From another terminal, start the monitor and inspect its saved results:
 
    ```sh
@@ -197,7 +223,7 @@ Keep the local daemon running while local jobs execute. Local process state cann
 
 ## Upgrade, uninstall and cleanup
 
-Wait for jobs and wake-ups to finish before upgrading. The installer stops an idle existing daemon, then replaces its binary. When migrating from an early MVP daemon without `daemon stop`, finish its jobs and stop that old daemon manually before upgrading. Do not kill it during a local job.
+Version 0.1.5 uses daemon protocol 6 and reads existing 0.1.4 jobs. Finish any pending Antigravity wake-ups before downgrading to a version without this adapter. Wait for jobs and wake-ups to finish before upgrading. The installer stops an idle existing daemon, then replaces its binary. When migrating from an early MVP daemon without `daemon stop`, finish its jobs and stop that old daemon manually before upgrading. Do not kill it during a local job.
 
 Starting with 0.1.2, update the currently running executable's installation (not another copy in PATH):
 

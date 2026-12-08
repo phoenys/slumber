@@ -2,7 +2,7 @@
 
 ## Scope and distribution
 
-The 0.1 series covers one local machine and one SSH server, with Codex or a trusted custom wake-up hook. Other agents, multi-server orchestration and clusters are outside this release. Cargo registry publication is disabled; distribute the four native GitHub release binaries.
+The 0.1 series covers one local machine and one SSH server, with Codex, Antigravity CLI or a trusted custom wake-up hook. Other agents, multi-server orchestration and clusters are outside this release. Cargo registry publication is disabled; distribute the four native GitHub release binaries.
 
 Repository visibility is controlled by the owner. In a private repository, publishing a release does not make its assets public: authorized users must download through GitHub, `slumber update --github` or `gh release download`, then use `install.sh --from` when needed. Preserve the current visibility unless the owner explicitly requests a change. Anonymous installer verification is a separate gate when the repository is public.
 
@@ -13,7 +13,7 @@ The repository was initialized with a clean source snapshot after a privacy revi
 1. Review tracked files, all history being pushed, commit/tag authors and release attachments for credentials and personal identifiers. Use GitHub noreply emails. Keep `docs/`, `AGENTS.md`, local state and environment files untracked. Run Gitleaks with redacted output; a clean secret scan does not replace the identity review.
 2. Run formatting, Clippy with warnings denied, locked Rust tests and release build. Repeat the clean-environment installer smoke and real tmux smoke in isolated state, never against active user jobs.
 3. Require all seven CI checks on the release code: `Test (x86_64-unknown-linux-gnu)`, `Test (aarch64-unknown-linux-gnu)`, `Test (aarch64-apple-darwin)`, `Test (x86_64-apple-darwin)`, `msrv`, `security`, and `ssh`. These cover native build/install/tmux, Rust 1.89, dependency and history secret scans, workflow lint, real OpenSSH and foreign-UID IPC checks.
-4. Verify a real authenticated agent handoff and intended SSH target when changing those integration contracts. The owner has supplied personal MVP hardware evidence. CI validates shell hooks and isolated SSH, not a human login or proof that Codex processed a queued event. Record this distinction rather than claiming CI proves session continuity.
+4. Verify a real authenticated agent handoff and intended SSH target when changing those integration contracts. The owner has supplied personal MVP hardware evidence. CI exercises adapter arguments and isolated SSH. For Antigravity, start the daemon in a normal terminal and verify a disposable conversation processes its own task result after the submitting turn exits. Record this distinction rather than claiming CI proves session continuity.
 5. Match Cargo.toml, Cargo.lock and the version tag. Push only the intended branch/tag, never `--mirror` or all old local tags. Invoke **Prepare draft release** with the existing tag. Its reusable verification jobs and draft job must all pass.
 6. Check that the draft contains exactly the four intended binaries. Download the actual macOS ARM64 asset and run the clean-environment and real tmux smoke tests without replacing a daemon that has active jobs. Inspect distributed binaries for personal paths or identifiers.
 7. Publish only after these gates pass. Read back the release tag, target, draft flag and asset list. Verify authenticated installation while private; verify anonymous installation separately if later made public. Publishing authorization does not imply permission to change repository visibility.
@@ -32,4 +32,4 @@ Start with a small group on macOS 15+ and Ubuntu 24.04+, ARM64 and x86_64. Colle
 
 Let active tasks and wake-ups finish before stopping the daemon or replacing its binary. Reinstall a known-good artifact using `install.sh --from` (or `--version` when public). If no prior known-good release exists, uninstall while retaining state. Never use `--purge` for routine rollback; it destroys diagnostic evidence and snapshots needed for recovery.
 
-Do not downgrade protocol 5 while jobs are active. Protect any state backup because it may contain secrets. Revoke exposed credentials; reinstalling or deleting a repository does not revoke them or retract existing copies. Review installation and wake-up failures after initial adoption before expanding support.
+Resolve pending Antigravity wake-ups before downgrading from protocol 6. Protect any state backup because it may contain secrets. Revoke exposed credentials; reinstalling or deleting a repository does not revoke them or retract existing copies. Review installation and wake-up failures after initial adoption before expanding support.

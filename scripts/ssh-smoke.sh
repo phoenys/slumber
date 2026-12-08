@@ -10,8 +10,20 @@ cleanup() {
     rm -r -- "$qa_dir"
 }
 trap cleanup EXIT HUP INT TERM
-# shellcheck disable=SC2016 # Expanded by the wake-up child.
-submission=$(slumber run --no-tail --ssh "$destination" --resume-template 'printf complete > "$SLUMBER_HOME/complete"' \
+cat > "$qa_dir/agy" <<'EOF'
+#!/bin/sh
+set -eu
+[ "$#" -eq 4 ]
+[ "$1" = "--conversation=ssh-smoke" ]
+[ "$2" = "--disable-slash-commands" ]
+[ "$3" = "--print" ]
+[ "$4" = "$(cat "$SLUMBER_PAYLOAD_PATH")" ]
+grep -q 'Remote Target' "$SLUMBER_PAYLOAD_PATH"
+printf complete > "$SLUMBER_HOME/complete"
+EOF
+chmod +x "$qa_dir/agy"
+export PATH="$qa_dir:$PATH"
+submission=$(slumber run --no-tail --ssh "$destination" --agent antigravity --session-id ssh-smoke \
     'printf remote-stdout; printf remote-stderr >&2; sleep 1; exit 7')
 printf '%s\n' "$submission"
 job=$(printf '%s\n' "$submission" | awk '/^Submitted / {print $2}')
