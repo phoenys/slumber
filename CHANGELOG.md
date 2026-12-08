@@ -1,3 +1,9 @@
+# Slumber 0.1.5
+
+- Wake the original Antigravity CLI conversation after a local or SSH command finishes. Run `slumber init --agent antigravity` and start `slumber daemon start` from your project terminal before opening `agy`. The CLI can be closed while the task runs.
+- Detect the submitting agent automatically, or select one with `--agent codex|antigravity` and `--session-id`. Inspect headless replies in the job’s `resume.log` and use `slumber retry <job-id>` for failed wake-ups.
+- Upgrade the daemon protocol to 6. Existing job records remain readable. Finish active jobs before updating. Update clap to 4.6.10 and anyhow to 1.0.105.
+
 # Slumber 0.1.4
 
 - Request background resumption of the original Codex thread when `codex queue` supports `--resume`. Older clients use queue-only delivery. Run `slumber doctor` to check locally.
